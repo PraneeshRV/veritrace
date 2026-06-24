@@ -2,7 +2,7 @@
 
 **One line:** the verification layer for AI-code attribution. Other tools record *what AI claims it wrote*; veritrace makes that record **tamper-evident, non-repudiable, and CI-verifiable** — without re-doing capture.
 
-Status: M1–M3 core shipped (seal/verify/sign/blame/import; file, git-notes, Muginn sinks; CI gate). Remaining: native GitIntelAI/Git AI format readers, line-level import, deeper Muginn atom mapping. Standalone tool; optional Muginn integration.
+Status: core shipped (seal/verify/sign/blame; file, git-notes, Muginn sinks; CI gate; importers for Agent Trace, Git AI notes, Co-Authored-By). Remaining: Git AI per-session metadata enrichment + GitIntelAI YAML reader (both blocked on undocumented upstream schemas), deeper Muginn atom mapping. Standalone tool; optional Muginn integration.
 
 ---
 

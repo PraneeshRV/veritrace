@@ -4,6 +4,7 @@ mod blame;
 mod chain;
 mod io;
 mod model;
+mod readers;
 mod sign;
 
 use anyhow::{Context, Result};
@@ -106,6 +107,38 @@ enum ImportSrc {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// An Agent Trace document (https://agent-trace.dev) flattened to records.
+    AgentTrace {
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// A Git AI note (refs/notes/ai), from a file or read from git by commit.
+    Gitai {
+        /// Read the note text from this file instead of git.
+        #[arg(long)]
+        notes: Option<PathBuf>,
+        /// Read the note from refs/notes/ai for this commit (requires a git repo).
+        #[arg(long)]
+        commit: Option<String>,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+}
+
+fn emit_records(recs: &[model::AttributionRecord], out: Option<PathBuf>) -> Result<()> {
+    let json = serde_json::to_string_pretty(recs)?;
+    match out {
+        Some(p) => {
+            std::fs::write(&p, &json).with_context(|| format!("writing {}", p.display()))?;
+            eprintln!("imported {} records -> {}", recs.len(), p.display());
+        }
+        None => println!("{json}"),
+    }
+    Ok(())
 }
 
 fn resolve_commit(records: &[model::AttributionRecord], override_: Option<String>) -> Result<String> {
@@ -241,15 +274,30 @@ fn main() -> Result<()> {
         Cmd::Import { src } => match src {
             ImportSrc::Coauthored { commit, repo, out } => {
                 let recs = io::import_coauthored(&repo, &commit)?;
-                let json = serde_json::to_string_pretty(&recs)?;
-                match out {
+                emit_records(&recs, out)?;
+            }
+            ImportSrc::AgentTrace { file, out } => {
+                let data = std::fs::read_to_string(&file)
+                    .with_context(|| format!("reading {}", file.display()))?;
+                let recs = readers::agent_trace::flatten(&data)?;
+                emit_records(&recs, out)?;
+            }
+            ImportSrc::Gitai { notes, commit, repo, out } => {
+                let (text, commit_id) = match notes {
                     Some(p) => {
-                        std::fs::write(&p, &json)
-                            .with_context(|| format!("writing {}", p.display()))?;
-                        eprintln!("imported {} records -> {}", recs.len(), p.display());
+                        let t = std::fs::read_to_string(&p)
+                            .with_context(|| format!("reading {}", p.display()))?;
+                        (t, commit.clone().unwrap_or_default())
                     }
-                    None => println!("{json}"),
-                }
+                    None => {
+                        let c = commit
+                            .clone()
+                            .context("git AI import needs --notes <file> or --commit <sha>")?;
+                        (io::read_gitai_note(&repo, &c)?, c)
+                    }
+                };
+                let recs = readers::gitai::parse_notes(&text, &commit_id)?;
+                emit_records(&recs, out)?;
             }
         },
     }

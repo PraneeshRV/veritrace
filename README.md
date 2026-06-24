@@ -36,9 +36,13 @@ cargo run -- blame src/auth.rs --records examples/records.json \
 cargo run -- seal   --records r.json --git-notes --commit <sha>
 cargo run -- verify --records r.json --git-notes --commit <sha>
 
-# import Co-Authored-By attribution straight from a real git commit
-cargo run -- import coauthored --commit <sha> --repo . > records.json
+# import from external attribution formats into records, then seal/verify them
+cargo run -- import coauthored  --commit <sha> --repo . > records.json   # git trailers
+cargo run -- import agent-trace --file trace.json                        # Agent Trace spec
+cargo run -- import gitai       --notes note.txt --commit <sha>          # Git AI notes
 ```
+
+Importers normalize each format into the flat record array that `seal`/`verify` consume — so the full chain is e.g. `import agent-trace … | seal | verify`.
 
 `verify` recomputes the chain and exits non-zero on any mismatch. With `--pubkey`, it additionally requires a valid signature **from that exact key** — a record re-signed by any other key is rejected (`UntrustedSigner`). Without `--pubkey`, a present signature is checked for validity but the signer is not pinned (you get a warning).
 
@@ -50,8 +54,8 @@ Run `bash scripts/enable-rebase-survival.sh` once per clone. It sets `notes.rewr
 
 ## Status
 
-- **Done:** canonical model + sha256 hash-chain seal/verify · ed25519 signing + signer pinning · `blame` view · file / git-notes / Muginn sinks · Agent Trace reader + `import coauthored` (git → records) · rebase survival via git note-rewriting · CI verify gate ([.github/workflows/verify.yml](.github/workflows/verify.yml)) with a PR job-summary badge · tamper-demo script + vhs tape. 14 unit tests.
-- **Next:** native readers for GitIntelAI (`refs/ai/authorship` YAML) and Git AI (git notes) formats · line-level attribution import · deeper Muginn atom mapping · README shields badge.
+- **Done:** canonical model + sha256 hash-chain seal/verify · ed25519 signing + signer pinning · `blame` view · file / git-notes / Muginn sinks · importers: Agent Trace (full spec), Git AI notes (text structure), Co-Authored-By (git) · rebase survival via git note-rewriting · CI verify gate ([.github/workflows/verify.yml](.github/workflows/verify.yml)) with a PR job-summary badge · tamper-demo script + vhs tape. 18 unit tests.
+- **Next:** Git AI per-session model/agent enrichment (metadata block schema undocumented upstream) · GitIntelAI `refs/ai/authorship` YAML reader (schema undocumented upstream — blocked on a real sample) · deeper Muginn atom mapping · README shields badge.
 
 See [SPEC.md](SPEC.md) for the full design, threat model, and milestones.
 

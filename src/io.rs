@@ -104,6 +104,23 @@ pub fn import_coauthored(repo: &Path, commit: &str) -> Result<Vec<AttributionRec
     Ok(coauthored_to_records(commit, ts.trim(), &trailers))
 }
 
+/// Read a Git AI attribution note (refs/notes/ai) for a commit.
+pub fn read_gitai_note(repo: &Path, commit: &str) -> Result<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["notes", "--ref=ai", "show", commit])
+        .output()
+        .context("running git notes --ref=ai show")?;
+    if !out.status.success() {
+        bail!(
+            "git notes (ref=ai) show failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
 /// Stores seals as `<root>/seals/<commit>.json`.
 pub struct FileSink {
     pub root: PathBuf,

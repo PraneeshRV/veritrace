@@ -1,0 +1,5 @@
+src/auth.ts
+  session_1 1-8,10-21
+  session_2 9,22-30
+src/db.ts
+  session_1 12-19

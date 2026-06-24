@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "id": "5f1d8c2a-0000-4000-8000-000000000001",
+  "timestamp": "2026-06-24T12:00:00Z",
+  "vcs": { "type": "git", "revision": "abc123def456" },
+  "tool": { "name": "claude-code", "version": "1.0" },
+  "files": [
+    {
+      "path": "src/auth.rs",
+      "conversations": [
+        {
+          "url": "https://example.com/session/1",
+          "contributor": { "type": "ai", "model_id": "claude-opus-4-8" },
+          "ranges": [
+            { "start_line": 10, "end_line": 42, "content_hash": "sha256:9f2c4a1b" }
+          ]
+        },
+        {
+          "contributor": { "type": "human" },
+          "ranges": [
+            { "start_line": 60, "end_line": 75 }
+          ]
+        }
+      ]
+    }
+  ]
+}
