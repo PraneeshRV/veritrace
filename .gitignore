@@ -1,2 +1,4 @@
 /target
 /.veritrace
+# never commit secret signing keys (public *.pub is fine)
+*.key

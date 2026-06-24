@@ -11,20 +11,28 @@ It reads attribution records that tools like [Agent Trace](https://agent-trace.d
 
 This integrity-after-the-fact property is the whole point. We don't blur "verified integrity" with "verified truth."
 
-## Quickstart (M1)
+## Quickstart
 
 ```bash
-cargo run -- seal   --records examples/records.json
-cargo run -- verify --records examples/records.json
-# tamper any field in examples/records.json, then:
-cargo run -- verify --records examples/records.json   # -> FAIL, exit 1
+# tamper-evident chain only
+cargo run -- seal   --records examples/records.json --out examples/records.seal.json
+cargo run -- verify --records examples/records.json --seal examples/records.seal.json
+# tamper any field in examples/records.json, then re-verify -> FAIL, exit 1
 ```
 
-`seal` writes a tamper-evident seal to `.veritrace/seals/<commit>.json`; `verify` recomputes the chain and exits non-zero on any mismatch.
+```bash
+# signed + signer-pinned (non-repudiation)
+cargo run -- keygen --priv-out signer.key --pub-out signer.pub      # keep signer.key secret
+cargo run -- seal   --records examples/records.json --sign signer.key --out examples/records.seal.json
+cargo run -- verify --records examples/records.json --seal examples/records.seal.json --pubkey signer.pub
+```
+
+`verify` recomputes the chain and exits non-zero on any mismatch. With `--pubkey`, it additionally requires a valid signature **from that exact key** — a record re-signed by any other key is rejected (`UntrustedSigner`). Without `--pubkey`, a present signature is checked for validity but the signer is not pinned (you get a warning).
 
 ## Status
 
-M1 scaffold: canonical model + hash-chain seal/verify (unit-tested) + file sink + Agent Trace / Co-Authored-By readers. `blame`, ed25519 signing, git-notes + Muginn sinks, and the GitHub Action land in M2/M3.
+- **Done:** canonical model + sha256 hash-chain seal/verify (unit-tested) · file sink · Agent Trace / Co-Authored-By readers · **ed25519 signing + signer pinning** · CI verify gate ([.github/workflows/verify.yml](.github/workflows/verify.yml)) with a PR job-summary badge.
+- **Next (M3):** `blame` view, git-notes sink (`refs/notes/veritrace`), `MuginnSink`, GitIntelAI/Git AI readers, rebase line survival.
 
 See [SPEC.md](SPEC.md) for the full design, threat model, and milestones.
 
