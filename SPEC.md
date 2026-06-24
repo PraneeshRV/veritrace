@@ -2,7 +2,7 @@
 
 **One line:** the verification layer for AI-code attribution. Other tools record *what AI claims it wrote*; veritrace makes that record **tamper-evident, non-repudiable, and CI-verifiable** — without re-doing capture.
 
-Status: design + M1 scaffold. Standalone tool; optional Muginn integration.
+Status: M1–M3 core shipped (seal/verify/sign/blame/import; file, git-notes, Muginn sinks; CI gate). Remaining: native GitIntelAI/Git AI format readers, line-level import, deeper Muginn atom mapping. Standalone tool; optional Muginn integration.
 
 ---
 

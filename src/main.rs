@@ -44,6 +44,9 @@ enum Cmd {
         /// Store the seal as a git note under refs/notes/veritrace instead of a file.
         #[arg(long)]
         git_notes: bool,
+        /// Also ingest the seal into a Muginn store (`muginn ingest veritrace <seal>`).
+        #[arg(long)]
+        muginn: bool,
         /// Sign the seal head with this ed25519 secret key file (hex).
         #[arg(long)]
         sign: Option<PathBuf>,
@@ -84,6 +87,24 @@ enum Cmd {
         pubkey: Option<PathBuf>,
         #[arg(long)]
         commit: Option<String>,
+    },
+    /// Import attribution from an external source into Agent Trace records (stdout or --out).
+    Import {
+        #[command(subcommand)]
+        src: ImportSrc,
+    },
+}
+
+#[derive(Subcommand)]
+enum ImportSrc {
+    /// Co-Authored-By trailers from a real git commit (coarse, commit-level).
+    Coauthored {
+        #[arg(long)]
+        commit: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
 }
 
@@ -148,7 +169,7 @@ fn main() -> Result<()> {
                 pub_out.display()
             );
         }
-        Cmd::Seal { records, out_dir, out, git_notes, sign, commit } => {
+        Cmd::Seal { records, out_dir, out, git_notes, muginn, sign, commit } => {
             let recs = io::read_records(&records)?;
             let commit = resolve_commit(&recs, commit)?;
             let mut seal = chain::seal(&commit, &recs);
@@ -156,8 +177,8 @@ fn main() -> Result<()> {
                 let sk = self::sign::signing_key_from_hex(&read_key_hex(&keyfile)?)?;
                 seal.signature = Some(self::sign::sign_head(&sk, &seal.head)?);
             }
-            match out {
-                Some(p) => io::write_seal_file(&p, &seal)?,
+            match &out {
+                Some(p) => io::write_seal_file(p, &seal)?,
                 None if git_notes => io::GitNotesSink::new(".").write_seal(&seal)?,
                 None => io::FileSink::new(&out_dir).write_seal(&seal)?,
             }
@@ -168,6 +189,10 @@ fn main() -> Result<()> {
                 if seal.signature.is_some() { "signed" } else { "unsigned" },
                 seal.head
             );
+            if muginn {
+                let id = io::MuginnSink { agent: "veritrace".into() }.ingest(&seal, &out_dir)?;
+                println!("muginn atom: {id}");
+            }
         }
         Cmd::Verify { records, out_dir, seal, git_notes, pubkey, commit } => {
             let recs = io::read_records(&records)?;
@@ -213,6 +238,20 @@ fn main() -> Result<()> {
                 println!("  L{}-{}\t{}", row.start, row.end, row.who());
             }
         }
+        Cmd::Import { src } => match src {
+            ImportSrc::Coauthored { commit, repo, out } => {
+                let recs = io::import_coauthored(&repo, &commit)?;
+                let json = serde_json::to_string_pretty(&recs)?;
+                match out {
+                    Some(p) => {
+                        std::fs::write(&p, &json)
+                            .with_context(|| format!("writing {}", p.display()))?;
+                        eprintln!("imported {} records -> {}", recs.len(), p.display());
+                    }
+                    None => println!("{json}"),
+                }
+            }
+        },
     }
     Ok(())
 }

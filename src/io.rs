@@ -1,8 +1,8 @@
 //! Readers (interop in) and sinks (seals out).
 //!
-//! M1 ships an Agent Trace JSON reader, a Co-Authored-By trailer parser, and a
-//! file sink. GitNotesSink / MuginnSink and the GitIntelAI/Git AI readers land
-//! in M2/M3 (see SPEC.md).
+//! Readers: Agent Trace JSON, plus Co-Authored-By import straight from git.
+//! Sinks: file, git notes, and Muginn (shell-out). GitIntelAI/Git AI format
+//! readers are the next concrete step — see SPEC.md.
 
 use crate::chain::Seal;
 use crate::model::AttributionRecord;
@@ -39,9 +39,7 @@ pub fn write_seal_file(path: &Path, seal: &Seal) -> Result<()> {
 
 /// Parse `Co-Authored-By:` trailers from a commit message into (name, email) pairs.
 ///
-/// Coarse attribution only — trailers carry no line ranges (M1). Covered by
-/// tests; wired into the CLI in M2 alongside the git-notes sink.
-#[allow(dead_code)]
+/// Coarse attribution only — trailers carry no line ranges.
 pub fn parse_coauthored_by(commit_message: &str) -> Vec<(String, String)> {
     commit_message
         .lines()
@@ -58,6 +56,52 @@ pub fn parse_coauthored_by(commit_message: &str) -> Vec<(String, String)> {
             Some((name, email))
         })
         .collect()
+}
+
+/// Build coarse, commit-level attribution records from Co-Authored-By trailers.
+/// Trailers identify the agent/co-author but carry no path or line range, so the
+/// path is a synthetic `<commit:...>` marker and the line range is 0..0.
+pub fn coauthored_to_records(
+    commit: &str,
+    timestamp: &str,
+    trailers: &[(String, String)],
+) -> Vec<AttributionRecord> {
+    let marker = format!("<commit:{}>", &commit[..commit.len().min(12)]);
+    trailers
+        .iter()
+        .map(|(name, email)| AttributionRecord {
+            commit: commit.to_string(),
+            path: marker.clone(),
+            start_line: 0,
+            end_line: 0,
+            model: name.clone(),
+            agent: name.clone(),
+            prompt_hash: String::new(),
+            author: email.clone(),
+            timestamp: timestamp.to_string(),
+        })
+        .collect()
+}
+
+fn git_show(repo: &Path, commit: &str, fmt: &str) -> Result<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["show", "-s", &format!("--format={fmt}"), commit])
+        .output()
+        .context("running git show")?;
+    if !out.status.success() {
+        bail!("git show failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// Import Co-Authored-By attribution from a real git commit into records.
+pub fn import_coauthored(repo: &Path, commit: &str) -> Result<Vec<AttributionRecord>> {
+    let msg = git_show(repo, commit, "%B")?;
+    let ts = git_show(repo, commit, "%cI")?;
+    let trailers = parse_coauthored_by(&msg);
+    Ok(coauthored_to_records(commit, ts.trim(), &trailers))
 }
 
 /// Stores seals as `<root>/seals/<commit>.json`.
@@ -138,6 +182,31 @@ impl GitNotesSink {
     }
 }
 
+/// Ingests a seal into a Muginn verifiable store by shelling out to
+/// `muginn ingest <agent> <path>`. No compile-time dependency on Muginn — only
+/// requires the `muginn` binary on PATH when actually used.
+pub struct MuginnSink {
+    pub agent: String,
+}
+
+impl MuginnSink {
+    /// Write the seal to `<work_dir>/muginn/<commit>.json`, then ingest it.
+    /// Returns Muginn's stdout (the atom id).
+    pub fn ingest(&self, seal: &Seal, work_dir: &Path) -> Result<String> {
+        let p = work_dir.join("muginn").join(format!("{}.json", seal.commit));
+        write_seal_file(&p, seal)?;
+        let out = Command::new("muginn")
+            .args(["ingest", &self.agent])
+            .arg(&p)
+            .output()
+            .context("running `muginn ingest` (is the muginn binary on PATH?)")?;
+        if !out.status.success() {
+            bail!("muginn ingest failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +218,16 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[0], ("Claude".into(), "noreply@anthropic.com".into()));
         assert_eq!(got[1].1, "agent@cursor.sh");
+    }
+
+    #[test]
+    fn coauthored_records_are_commit_level() {
+        let trailers = vec![("Claude".to_string(), "noreply@anthropic.com".to_string())];
+        let recs = coauthored_to_records("abc123def456789", "2026-06-24T00:00:00Z", &trailers);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].agent, "Claude");
+        assert_eq!(recs[0].author, "noreply@anthropic.com");
+        assert_eq!(recs[0].start_line, 0);
+        assert!(recs[0].path.starts_with("<commit:"));
     }
 }

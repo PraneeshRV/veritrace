@@ -19,8 +19,3 @@ hex = "0.4"
 anyhow = "1"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
-
-[features]
-# Optional sink that pushes seals into a Muginn tamper-evident store.
-# Standalone build has zero Muginn dependency unless this flag is enabled.
-muginn = []
