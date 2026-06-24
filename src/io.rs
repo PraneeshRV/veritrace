@@ -6,9 +6,10 @@
 
 use crate::chain::Seal;
 use crate::model::AttributionRecord;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Read an Agent Trace–shaped JSON array of attribution records.
 pub fn read_records(path: &Path) -> Result<Vec<AttributionRecord>> {
@@ -90,6 +91,49 @@ impl FileSink {
         }
         let seal = serde_json::from_slice(&fs::read(&p)?)
             .with_context(|| format!("parsing seal {}", p.display()))?;
+        Ok(Some(seal))
+    }
+}
+
+/// Stores seals as git notes under `refs/notes/<git_ref>`, attached to the
+/// target commit object. Seals ride the repo via `git push origin refs/notes/*`.
+pub struct GitNotesSink {
+    pub repo: PathBuf,
+    pub git_ref: String,
+}
+
+impl GitNotesSink {
+    pub fn new(repo: impl Into<PathBuf>) -> Self {
+        Self { repo: repo.into(), git_ref: "veritrace".into() }
+    }
+
+    fn git(&self, args: &[&str]) -> Result<std::process::Output> {
+        Command::new("git")
+            .arg("-C")
+            .arg(&self.repo)
+            .args(args)
+            .output()
+            .context("running git (is git installed and is this a repo?)")
+    }
+
+    pub fn write_seal(&self, seal: &Seal) -> Result<()> {
+        let json = serde_json::to_string(seal)?;
+        let note_ref = format!("--ref={}", self.git_ref);
+        let out = self.git(&["notes", &note_ref, "add", "-f", "-m", &json, &seal.commit])?;
+        if !out.status.success() {
+            bail!("git notes add failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(())
+    }
+
+    pub fn read_seal(&self, commit: &str) -> Result<Option<Seal>> {
+        let note_ref = format!("--ref={}", self.git_ref);
+        let out = self.git(&["notes", &note_ref, "show", commit])?;
+        if !out.status.success() {
+            // `git notes show` exits non-zero when no note exists for the commit.
+            return Ok(None);
+        }
+        let seal = serde_json::from_slice(&out.stdout).context("parsing seal from git note")?;
         Ok(Some(seal))
     }
 }

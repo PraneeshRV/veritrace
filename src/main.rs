@@ -1,13 +1,14 @@
 //! veritrace — tamper-evident verification layer for AI-code attribution.
 
+mod blame;
 mod chain;
 mod io;
 mod model;
 mod sign;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(
@@ -40,6 +41,9 @@ enum Cmd {
         /// Write the seal to this exact file instead of <out_dir>/seals/<commit>.json.
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Store the seal as a git note under refs/notes/veritrace instead of a file.
+        #[arg(long)]
+        git_notes: bool,
         /// Sign the seal head with this ed25519 secret key file (hex).
         #[arg(long)]
         sign: Option<PathBuf>,
@@ -56,20 +60,31 @@ enum Cmd {
         /// Read the seal directly from this file instead of the out_dir lookup.
         #[arg(long)]
         seal: Option<PathBuf>,
+        /// Read the seal from a git note under refs/notes/veritrace.
+        #[arg(long)]
+        git_notes: bool,
         /// Require a valid signature from this trusted public key file (hex).
         #[arg(long)]
         pubkey: Option<PathBuf>,
         #[arg(long)]
         commit: Option<String>,
     },
-    /// Show AI/human attribution for a file with verified status. (M1: stub)
-    Blame { path: PathBuf },
-}
-
-fn read_key_hex(path: &std::path::Path) -> Result<String> {
-    std::fs::read_to_string(path)
-        .map(|s| s.trim().to_string())
-        .with_context(|| format!("reading key {}", path.display()))
+    /// Show AI/human attribution for a file, with verified status.
+    Blame {
+        path: PathBuf,
+        #[arg(long)]
+        records: PathBuf,
+        #[arg(long, default_value = ".veritrace")]
+        out_dir: PathBuf,
+        #[arg(long)]
+        seal: Option<PathBuf>,
+        #[arg(long)]
+        git_notes: bool,
+        #[arg(long)]
+        pubkey: Option<PathBuf>,
+        #[arg(long)]
+        commit: Option<String>,
+    },
 }
 
 fn resolve_commit(records: &[model::AttributionRecord], override_: Option<String>) -> Result<String> {
@@ -82,6 +97,35 @@ fn resolve_commit(records: &[model::AttributionRecord], override_: Option<String
 
 fn short(commit: &str) -> &str {
     &commit[..commit.len().min(12)]
+}
+
+fn read_key_hex(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path)
+        .map(|s| s.trim().to_string())
+        .with_context(|| format!("reading key {}", path.display()))
+}
+
+/// Load a seal from (in precedence order) an explicit file, git notes, or the file sink.
+fn load_seal(
+    seal_file: Option<&Path>,
+    git_notes: bool,
+    out_dir: &Path,
+    commit: &str,
+) -> Result<Option<chain::Seal>> {
+    if let Some(p) = seal_file {
+        return Ok(Some(io::read_seal_file(p)?));
+    }
+    if git_notes {
+        return io::GitNotesSink::new(".").read_seal(commit);
+    }
+    io::FileSink::new(out_dir).read_seal(commit)
+}
+
+fn load_trusted(pubkey: Option<&Path>) -> Result<Option<ed25519_dalek::VerifyingKey>> {
+    match pubkey {
+        Some(p) => Ok(Some(sign::verifying_key_from_hex(&read_key_hex(p)?)?)),
+        None => Ok(None),
+    }
 }
 
 fn main() -> Result<()> {
@@ -104,16 +148,17 @@ fn main() -> Result<()> {
                 pub_out.display()
             );
         }
-        Cmd::Seal { records, out_dir, out, sign, commit } => {
+        Cmd::Seal { records, out_dir, out, git_notes, sign, commit } => {
             let recs = io::read_records(&records)?;
             let commit = resolve_commit(&recs, commit)?;
             let mut seal = chain::seal(&commit, &recs);
             if let Some(keyfile) = sign {
-                let sk = sign::signing_key_from_hex(&read_key_hex(&keyfile)?)?;
-                seal.signature = Some(sign::sign_head(&sk, &seal.head)?);
+                let sk = self::sign::signing_key_from_hex(&read_key_hex(&keyfile)?)?;
+                seal.signature = Some(self::sign::sign_head(&sk, &seal.head)?);
             }
             match out {
                 Some(p) => io::write_seal_file(&p, &seal)?,
+                None if git_notes => io::GitNotesSink::new(".").write_seal(&seal)?,
                 None => io::FileSink::new(&out_dir).write_seal(&seal)?,
             }
             println!(
@@ -124,19 +169,12 @@ fn main() -> Result<()> {
                 seal.head
             );
         }
-        Cmd::Verify { records, out_dir, seal, pubkey, commit } => {
+        Cmd::Verify { records, out_dir, seal, git_notes, pubkey, commit } => {
             let recs = io::read_records(&records)?;
             let commit = resolve_commit(&recs, commit)?;
-            let seal = match seal {
-                Some(p) => io::read_seal_file(&p)?,
-                None => io::FileSink::new(&out_dir)
-                    .read_seal(&commit)?
-                    .with_context(|| format!("no seal found for commit {commit}"))?,
-            };
-            let trusted = match pubkey {
-                Some(p) => Some(sign::verifying_key_from_hex(&read_key_hex(&p)?)?),
-                None => None,
-            };
+            let seal = load_seal(seal.as_deref(), git_notes, &out_dir, &commit)?
+                .with_context(|| format!("no seal found for commit {commit}"))?;
+            let trusted = load_trusted(pubkey.as_deref())?;
             let report = chain::verify(&recs, &seal, trusted.as_ref());
             for w in &report.warnings {
                 eprintln!("warning: {w}");
@@ -148,11 +186,32 @@ fn main() -> Result<()> {
                 std::process::exit(1);
             }
         }
-        Cmd::Blame { path } => {
-            bail!(
-                "blame is not implemented in M1 (see SPEC.md milestones); path was {}",
-                path.display()
-            );
+        Cmd::Blame { path, records, out_dir, seal, git_notes, pubkey, commit } => {
+            let recs = io::read_records(&records)?;
+            let commit = resolve_commit(&recs, commit)?;
+            let path_str = path.to_string_lossy();
+
+            let status = match load_seal(seal.as_deref(), git_notes, &out_dir, &commit)? {
+                None => "unsealed (run `veritrace seal`)".to_string(),
+                Some(s) => {
+                    let trusted = load_trusted(pubkey.as_deref())?;
+                    let report = chain::verify(&recs, &s, trusted.as_ref());
+                    if report.ok {
+                        "verified \u{2713}".to_string()
+                    } else {
+                        format!("UNVERIFIED \u{2717} {:?}", report.verdict)
+                    }
+                }
+            };
+
+            let rows = blame::blame_view(&recs, &path_str);
+            println!("{path_str}  [{status}]");
+            if rows.is_empty() {
+                println!("  (no attribution records for this path)");
+            }
+            for row in rows {
+                println!("  L{}-{}\t{}", row.start, row.end, row.who());
+            }
         }
     }
     Ok(())

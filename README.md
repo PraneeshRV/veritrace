@@ -27,12 +27,22 @@ cargo run -- seal   --records examples/records.json --sign signer.key --out exam
 cargo run -- verify --records examples/records.json --seal examples/records.seal.json --pubkey signer.pub
 ```
 
+```bash
+# blame a file: per-range AI/human attribution + verified status
+cargo run -- blame src/auth.rs --records examples/records.json \
+  --seal examples/records.seal.json --pubkey examples/signer.pub
+
+# store/read seals as git notes (refs/notes/veritrace) instead of files
+cargo run -- seal   --records r.json --git-notes --commit <sha>
+cargo run -- verify --records r.json --git-notes --commit <sha>
+```
+
 `verify` recomputes the chain and exits non-zero on any mismatch. With `--pubkey`, it additionally requires a valid signature **from that exact key** — a record re-signed by any other key is rejected (`UntrustedSigner`). Without `--pubkey`, a present signature is checked for validity but the signer is not pinned (you get a warning).
 
 ## Status
 
-- **Done:** canonical model + sha256 hash-chain seal/verify (unit-tested) · file sink · Agent Trace / Co-Authored-By readers · **ed25519 signing + signer pinning** · CI verify gate ([.github/workflows/verify.yml](.github/workflows/verify.yml)) with a PR job-summary badge.
-- **Next (M3):** `blame` view, git-notes sink (`refs/notes/veritrace`), `MuginnSink`, GitIntelAI/Git AI readers, rebase line survival.
+- **Done:** canonical model + sha256 hash-chain seal/verify · ed25519 signing + signer pinning · `blame` view · file sink **and** git-notes sink (`refs/notes/veritrace`) · Agent Trace / Co-Authored-By readers · CI verify gate ([.github/workflows/verify.yml](.github/workflows/verify.yml)) with a PR job-summary badge. 13 unit tests.
+- **Next:** `MuginnSink` (`--features muginn`), GitIntelAI/Git AI readers, rebase/cherry-pick line survival, README shields badge.
 
 See [SPEC.md](SPEC.md) for the full design, threat model, and milestones.
 
