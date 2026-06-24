@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commit": "abc123def456",
+  "algo": "sha256-chain",
+  "head": "c8bec3f552d91ae119a97b67824ac8a328e6dc9599620342b4ddb1ba77f1b838",
+  "count": 2,
+  "leaves": [
+    "5521f85c37f9bf48fc4a29bee0328cf0543a321f1fe6586d6c96547126e413db",
+    "727282a24a8cad167a94e40be9d90463423c62f67945cf647caf71d6761e74bf"
+  ]
+}

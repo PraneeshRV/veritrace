@@ -1,0 +1,24 @@
+[
+  {
+    "commit": "abc123def456",
+    "path": "src/auth.rs",
+    "start_line": 10,
+    "end_line": 42,
+    "model": "claude-opus-4-8",
+    "agent": "claude-code",
+    "prompt_hash": "9f2c4a1b8e7d",
+    "author": "praneeshrv404@gmail.com",
+    "timestamp": "2026-06-24T12:00:00Z"
+  },
+  {
+    "commit": "abc123def456",
+    "path": "src/auth.rs",
+    "start_line": 60,
+    "end_line": 75,
+    "model": "human",
+    "agent": "human",
+    "prompt_hash": "",
+    "author": "praneeshrv404@gmail.com",
+    "timestamp": "2026-06-24T12:05:00Z"
+  }
+]

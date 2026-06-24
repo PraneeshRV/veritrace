@@ -1,0 +1,46 @@
+name: verify-attribution
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build veritrace
+        run: cargo build --release
+
+      - name: Unit tests
+        run: cargo test
+
+      # Gate: fails the PR if any committed attribution record was tampered,
+      # stripped, reordered, or forged relative to its committed seal.
+      # Point --records / --seal at your repo's real attribution + seal files.
+      - name: Verify AI-code attribution
+        id: verify
+        run: |
+          ./target/release/veritrace verify \
+            --records examples/records.json \
+            --seal    examples/records.seal.json
+
+      - name: PR summary badge
+        if: always()
+        run: |
+          total=$(jq 'length' examples/records.json)
+          ai=$(jq '[.[] | select(.agent != "human")] | length' examples/records.json)
+          pct=0; [ "$total" -gt 0 ] && pct=$(( ai * 100 / total ))
+          if [ "${{ steps.verify.outcome }}" = "success" ]; then
+            status="✅ verified"
+          else
+            status="❌ provenance FAILED"
+          fi
+          echo "### veritrace — AI ${pct}% • ${status}" >> "$GITHUB_STEP_SUMMARY"
