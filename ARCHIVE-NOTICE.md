@@ -21,7 +21,6 @@ rebase via git notes. Full Agent Trace + Git AI importers; 18 tests, e2e
 `agent-trace → import → seal → verify` confirmed.
 
 ## What I took from it
-- A one-day sprint from empty repo to a working, tested, CI-gated Rust tool — proof I can ship fast.
 - Hash-chain sealing, Ed25519 verification, git-notes storage with rebase survival.
 - Reading a live external spec (Agent Trace) and building a real importer against it.
 
