@@ -2,3 +2,6 @@
 /.veritrace
 # never commit secret signing keys (public *.pub is fine)
 *.key
+
+# graphify knowledge-graph cache (generated, machine-local)
+graphify-out/
